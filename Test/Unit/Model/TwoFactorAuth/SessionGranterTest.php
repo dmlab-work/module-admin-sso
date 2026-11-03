@@ -12,6 +12,7 @@ use DmLab\AdminSso\Model\TwoFactorAuth\SessionGranter;
 use Magento\Framework\Module\Manager as ModuleManager;
 use Magento\Framework\ObjectManagerInterface;
 use Magento\TwoFactorAuth\Api\TfaSessionInterface;
+use Magento\TwoFactorAuth\Model\TfaSession;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\MockObject\Stub;
 use PHPUnit\Framework\TestCase;
@@ -57,11 +58,20 @@ class SessionGranterTest extends TestCase
         $this->granter->grant(self::CLAIMS);
     }
 
-    public function testKeepsMagentoTwoFactorWithoutIdpMfaEvidence(): void
+    public function testRevokesAnEarlierGrantWithoutIdpMfaEvidence(): void
     {
+        $tfaSession = $this->createMock(TfaSession::class);
+
         $this->moduleManager->method('isEnabled')->willReturnMap([[self::MODULE, true]]);
         $this->mfaPolicy->expects(self::once())->method('isSatisfied')->with(['amr' => ['pwd']])->willReturn(false);
-        $this->objectManager->expects(self::never())->method('get');
+        $this->objectManager->expects(self::once())
+            ->method('get')
+            ->with(TfaSessionInterface::class)
+            ->willReturn($tfaSession);
+        $tfaSession->expects(self::never())->method('grantAccess');
+        $tfaSession->expects(self::once())
+            ->method('__call')
+            ->with('unsetData', [TfaSessionInterface::KEY_PASSED]);
 
         $this->granter->grant(['amr' => ['pwd']]);
     }

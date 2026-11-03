@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace DmLab\AdminSso\Test\Unit\Block\Adminhtml\Login;
 
+use DmLab\AdminSso\Api\SamlPresetInterface;
 use DmLab\AdminSso\Block\Adminhtml\Login\Sso;
 use DmLab\AdminSso\Model\ActiveProviderResolver;
 use DmLab\AdminSso\Model\Config;
@@ -42,16 +43,27 @@ class SsoTest extends TestCase
         return $preset;
     }
 
+    private function samlPreset(string $buttonLabel, ?string $iconUrl): SamlPresetInterface
+    {
+        $preset = $this->createStub(SamlPresetInterface::class);
+        $preset->method('getButtonLabel')->willReturn($buttonLabel);
+        $preset->method('getButtonIconUrl')->willReturn($iconUrl);
+
+        return $preset;
+    }
+
     private function block(
         bool $enabled,
         ?ProviderPresetInterface $active,
-        ?BackendUrlInterface $backendUrl = null
+        ?BackendUrlInterface $backendUrl = null,
+        ?SamlPresetInterface $activeSaml = null
     ): Sso {
         $config = $this->createStub(Config::class);
         $config->method('isEnabled')->willReturn($enabled);
 
         $resolver = $this->createStub(ActiveProviderResolver::class);
         $resolver->method('getActive')->willReturn($active);
+        $resolver->method('getActiveSaml')->willReturn($activeSaml);
 
         return (new ObjectManager($this))->getObject(Sso::class, [
             'context' => $this->createStub(Context::class),
@@ -68,6 +80,31 @@ class SsoTest extends TestCase
         self::assertTrue($block->isAvailable());
         self::assertSame('Sign in with Okta', $block->getButtonLabel());
         self::assertSame('https://cdn/okta.svg', $block->getButtonIconUrl());
+    }
+
+    public function testAvailableWithSamlPreset(): void
+    {
+        $block = $this->block(true, null, null, $this->samlPreset('Sign in with AD FS', 'https://cdn/adfs.svg'));
+
+        self::assertTrue($block->isAvailable());
+        self::assertSame('Sign in with AD FS', $block->getButtonLabel());
+        self::assertSame('https://cdn/adfs.svg', $block->getButtonIconUrl());
+    }
+
+    public function testSamlWithoutIcon(): void
+    {
+        $block = $this->block(true, null, null, $this->samlPreset('Sign in with SSO', null));
+
+        self::assertSame('Sign in with SSO', $block->getButtonLabel());
+        self::assertNull($block->getButtonIconUrl());
+    }
+
+    public function testHiddenWhenModuleDisabledWithSamlPreset(): void
+    {
+        $block = $this->block(false, null, null, $this->samlPreset('Sign in with SSO', null));
+
+        self::assertFalse($block->isAvailable());
+        self::assertSame('', (new \ReflectionMethod($block, '_toHtml'))->invoke($block));
     }
 
     public function testButtonLabelIsTranslated(): void

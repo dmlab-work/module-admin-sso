@@ -80,8 +80,32 @@ class AdminSessionCreatorTest extends TestCase
         // Magento_Security session tracking runs as on a native login (Auth::login plugin).
         $this->adminSessionTracker->expects(self::once())->method('processLogin');
         $this->idpSessionStorage->expects(self::never())->method('save');
+        $this->authSession->expects(self::never())->method('clearStorage');
 
         $this->creator->create($user);
+    }
+
+    // Only the clear-before-switch ordering is under test here.
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCreateClearsThePreviousAdminSessionBeforeSwitching(): void
+    {
+        $user = $this->createStub(User::class);
+        $order = [];
+        $this->authSession->method('isLoggedIn')->willReturn(true);
+        $this->authSession->expects(self::once())->method('clearStorage')->willReturnCallback(
+            function () use (&$order) {
+                $order[] = 'clearStorage';
+                return $this->authSession;
+            }
+        );
+        $this->authSession->method('__call')->willReturnCallback(function (string $method) use (&$order) {
+            $order[] = $method;
+            return $this->authSession;
+        });
+
+        $this->creator->create($user);
+
+        self::assertSame(['clearStorage', 'setUser'], $order);
     }
 
     // Only the save ordering is under test here; the rest of the login is covered above.

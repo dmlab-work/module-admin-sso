@@ -89,26 +89,39 @@ class PackagingTest extends TestCase
         }
         self::assertArrayHasKey('magento/module-two-factor-auth', $composer['suggest']);
         self::assertArrayHasKey('dmlab/module-admin-scim', $composer['suggest']);
+        self::assertContains('keycloak', $composer['keywords'] ?? []);
+        self::assertContains('saml', $composer['keywords'] ?? []);
+    }
+
+    public function testComposerVersionMatchesFirstChangelogSection(): void
+    {
+        $composer = json_decode((string)file_get_contents($this->root() . '/composer.json'), true);
+        $changelog = (string)file_get_contents($this->root() . '/CHANGELOG.md');
+
+        self::assertSame(1, preg_match('/^## (\S+)/m', $changelog, $match));
+        self::assertSame('0.3.0', $composer['version'] ?? null);
+        self::assertSame($composer['version'], $match[1]);
     }
 
     public function testComposerSupportsMagento247AndPhp82(): void
     {
         $composer = json_decode((string)file_get_contents($this->root() . '/composer.json'), true);
 
-        self::assertSame('~8.2.0||~8.3.0||~8.4.0||~8.5.0', $composer['require']['php']);
-        $magento247 = [
+        self::assertSame([
+            'php' => '~8.2.0||~8.3.0||~8.4.0||~8.5.0',
+            'ext-openssl' => '*',
             'magento/framework' => '^103.0.7',
             'magento/module-authorization' => '^100.4.7',
             'magento/module-backend' => '^102.0.7',
             'magento/module-config' => '^101.2.7',
             'magento/module-user' => '^101.2.7',
-        ];
-        foreach ($magento247 as $package => $constraint) {
-            self::assertSame($constraint, $composer['require'][$package] ?? null, $package);
-        }
+            'dmlab/module-sso-core' => '^0.3.0',
+        ], $composer['require']);
         foreach ($composer['require'] + $composer['require-dev'] as $package => $constraint) {
             self::assertStringStartsNotWith('>=', $constraint, $package);
-            self::assertNotSame('*', $constraint, $package);
+            if (!str_starts_with($package, 'ext-')) {
+                self::assertNotSame('*', $constraint, $package);
+            }
         }
     }
 

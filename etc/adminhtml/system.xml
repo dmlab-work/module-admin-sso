@@ -29,7 +29,7 @@
                        showInDefault="1" showInWebsite="0" showInStore="0">
                     <label>Identity Provider</label>
                     <source_model>DmLab\AdminSso\Model\Config\Source\ActiveProvider</source_model>
-                    <comment>The list is populated by installed provider plugins (e.g. admin-sso-okta).</comment>
+                    <comment>Generic OIDC works with any OpenID Connect provider, Generic SAML 2.0 with any SAML IdP; plugins (e.g. admin-sso-okta) add branded ones.</comment>
                     <depends>
                         <field id="enabled">1</field>
                     </depends>
@@ -126,6 +126,175 @@
                     <depends>
                         <field id="enabled">1</field>
                     </depends>
+                </field>
+            </group>
+            <group id="generic" translate="label comment" type="text" sortOrder="40"
+                   showInDefault="1" showInWebsite="0" showInStore="0">
+                <label>Generic OIDC</label>
+                <comment>Any OpenID Connect provider. Client ID and Secret are set under General.</comment>
+                <depends>
+                    <field id="dmlab_admin_sso/general/enabled">1</field>
+                    <field id="dmlab_admin_sso/general/active_provider">generic</field>
+                </depends>
+                <field id="issuer_url" translate="label comment" type="text" sortOrder="10"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Issuer URL</label>
+                    <comment>
+                        <![CDATA[e.g. <code>https://sso.example.com/realms/magento</code>. Discovery is read from <code>/.well-known/openid-configuration</code> under it; a full discovery URL also works. https only (http only for localhost).]]>
+                    </comment>
+                    <backend_model>DmLab\SsoCore\Model\Config\Backend\IssuerUrl</backend_model>
+                </field>
+                <field id="display_name" translate="label comment" type="text" sortOrder="20"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Display Name</label>
+                    <comment>Shown on the admin sign-in button ("Sign in with …"). Default: SSO.</comment>
+                </field>
+                <field id="scopes" translate="label comment" type="text" sortOrder="30"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Scopes</label>
+                    <comment>
+                        <![CDATA[Space-separated. <code>openid</code> is always sent.]]>
+                    </comment>
+                    <backend_model>DmLab\SsoCore\Model\Config\Backend\Scopes</backend_model>
+                </field>
+                <field id="groups_claim" translate="label comment" type="text" sortOrder="40"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Groups Claim</label>
+                    <comment>ID token claim listing the user's groups, used by Group to Role Map. Empty = no group mapping (Default Role applies).</comment>
+                </field>
+                <field id="extra_auth_params" translate="label comment" type="textarea" sortOrder="50"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Extra Authorization Parameters</label>
+                    <comment>
+                        <![CDATA[One <code>key=value</code> per line, e.g. <code>prompt=select_account</code>. Blank lines and <code>#</code> comments are ignored.]]>
+                    </comment>
+                    <backend_model>DmLab\SsoCore\Model\Config\Backend\ExtraAuthParams</backend_model>
+                </field>
+            </group>
+            <group id="saml" translate="label comment" type="text" sortOrder="50"
+                   showInDefault="1" showInWebsite="0" showInStore="0">
+                <label>SAML 2.0</label>
+                <comment>Any SAML 2.0 IdP (AD FS, Entra ID, Okta, Keycloak). Role mapping is set under General.</comment>
+                <depends>
+                    <field id="dmlab_admin_sso/general/enabled">1</field>
+                    <field id="dmlab_admin_sso/general/active_provider">saml</field>
+                </depends>
+                <field id="endpoints" translate="label comment" type="label" sortOrder="5"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>SP Endpoints</label>
+                    <comment>Enter these in the IdP. The entity ID follows SP Entity ID below once saved.</comment>
+                    <frontend_model>DmLab\AdminSso\Block\Adminhtml\System\Config\SamlEndpoints</frontend_model>
+                </field>
+                <field id="display_name" translate="label comment" type="text" sortOrder="10"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Display Name</label>
+                    <comment>Shown on the admin sign-in button ("Sign in with …"). Default: SSO.</comment>
+                </field>
+                <field id="idp_metadata_source" translate="label" type="select" sortOrder="20"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>IdP Metadata Source</label>
+                    <source_model>DmLab\AdminSso\Model\Config\Source\SamlMetadataSource</source_model>
+                </field>
+                <field id="idp_metadata_url" translate="label comment" type="text" sortOrder="30"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>IdP Metadata URL</label>
+                    <comment>
+                        <![CDATA[https URL of the IdP SAML metadata, e.g. <code>https://sso.example.com/realms/magento/protocol/saml/descriptor</code>. Keep any query string (Entra <code>?appid=</code>).]]>
+                    </comment>
+                    <backend_model>DmLab\AdminSso\Model\Config\Backend\SamlMetadataUrl</backend_model>
+                    <depends>
+                        <field id="idp_metadata_source">url</field>
+                    </depends>
+                </field>
+                <field id="idp_metadata_xml" translate="label comment" type="textarea" sortOrder="40"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>IdP Metadata XML</label>
+                    <comment>
+                        <![CDATA[The IdP metadata document (<code>EntityDescriptor</code>), pasted as is.]]>
+                    </comment>
+                    <backend_model>DmLab\AdminSso\Model\Config\Backend\SamlMetadataXml</backend_model>
+                    <depends>
+                        <field id="idp_metadata_source">xml</field>
+                    </depends>
+                </field>
+                <field id="idp_entity_id" translate="label comment" type="text" sortOrder="50"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>IdP Entity ID</label>
+                    <comment>Only needed when the metadata describes several IdPs.</comment>
+                </field>
+                <field id="sp_entity_id" translate="label comment" type="text" sortOrder="60"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>SP Entity ID</label>
+                    <comment>Must equal the Entity ID / Audience configured at the IdP. Empty = the SP metadata URL.</comment>
+                </field>
+                <field id="name_id_format" translate="label comment" type="select" sortOrder="70"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>NameID Format</label>
+                    <comment>Persistent is recommended: a stable, non-reassignable user identifier.</comment>
+                    <source_model>DmLab\AdminSso\Model\Config\Source\NameIdFormat</source_model>
+                </field>
+                <field id="sp_certificate" translate="label comment" type="textarea" sortOrder="80"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>SP Certificate</label>
+                    <comment>PEM. Needed to sign AuthnRequests or receive encrypted assertions.</comment>
+                    <backend_model>DmLab\AdminSso\Model\Config\Backend\SamlCertificate</backend_model>
+                </field>
+                <field id="sp_private_key" translate="label comment" type="textarea" sortOrder="90"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>SP Private Key</label>
+                    <comment>PEM, unencrypted; must match the SP certificate. Stored encrypted.</comment>
+                    <frontend_model>DmLab\AdminSso\Block\Adminhtml\System\Config\SamlPrivateKey</frontend_model>
+                    <backend_model>DmLab\AdminSso\Model\Config\Backend\SamlPrivateKey</backend_model>
+                </field>
+                <field id="sign_authn_requests" translate="label comment" type="select" sortOrder="100"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Sign AuthnRequests</label>
+                    <comment>Needs the SP certificate and private key.</comment>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                </field>
+                <field id="require_encrypted_assertions" translate="label comment" type="select" sortOrder="110"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Require Encrypted Assertions</label>
+                    <comment>Needs the SP certificate and private key. Encrypted assertions are decrypted whenever a private key is set.</comment>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                </field>
+                <field id="email_attribute" translate="label comment" type="text" sortOrder="120"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Email Attribute</label>
+                    <comment>
+                        <![CDATA[Empty = common defaults (<code>email</code>, <code>mail</code>, the WS-Fed emailaddress claim, X.500 OIDs).]]>
+                    </comment>
+                </field>
+                <field id="name_attribute" translate="label comment" type="text" sortOrder="130"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Name Attribute</label>
+                    <comment>
+                        <![CDATA[Empty = common defaults (<code>displayName</code>, <code>name</code>, …), falling back to given name + surname.]]>
+                    </comment>
+                </field>
+                <field id="groups_attribute" translate="label comment" type="text" sortOrder="140"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Groups Attribute</label>
+                    <comment>
+                        <![CDATA[Values are matched by Group to Role Map. Empty = common defaults (<code>groups</code>, <code>memberOf</code>, the WS-Fed groups/role claims).]]>
+                    </comment>
+                </field>
+                <field id="subject_attribute" translate="label comment" type="text" sortOrder="150"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Subject Attribute</label>
+                    <comment>Single-valued attribute identifying the user instead of the NameID. Empty = NameID.</comment>
+                </field>
+                <field id="trust_email" translate="label comment" type="select" sortOrder="160"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Trust IdP Email</label>
+                    <comment>Treat the asserted email as verified, so an existing admin with that email is linked on first SSO login. Enable only if the IdP controls the email attribute.</comment>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                </field>
+                <field id="allow_idp_initiated" translate="label comment" type="select" sortOrder="170"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Allow IdP-Initiated Login</label>
+                    <comment>Accept unsolicited responses (IdP portal tile). Risk: login CSRF — an attacker can sign a victim into the attacker's admin account. Keep off unless required.</comment>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
                 </field>
             </group>
         </section>

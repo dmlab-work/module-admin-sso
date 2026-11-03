@@ -16,4 +16,11 @@
     <type name="Magento\Backend\Controller\Adminhtml\Auth\Logout">
         <plugin name="dmlab_admin_sso_idp_logout" type="DmLab\AdminSso\Plugin\Backend\IdpLogout"/>
     </type>
+    <!-- Optional args are not auto-injected, so the SAML dispatch is wired explicitly. -->
+    <type name="DmLab\AdminSso\Controller\Adminhtml\Sso\Start">
+        <arguments>
+            <argument name="activeProviderResolver" xsi:type="object">DmLab\AdminSso\Model\ActiveProviderResolver</argument>
+            <argument name="samlLoginStarter" xsi:type="object">DmLab\AdminSso\Model\Saml\LoginStarter</argument>
+        </arguments>
+    </type>
 </config>

@@ -14,6 +14,7 @@ use DmLab\AdminSso\Model\AdminSessionCreator;
 use DmLab\AdminSso\Model\Config;
 use DmLab\AdminSso\Model\Oidc\AuthorizationStarter;
 use DmLab\AdminSso\Model\Oidc\CallbackHandler;
+use DmLab\AdminSso\Model\Oidc\LogoutUrlResolver;
 use DmLab\AdminSso\Model\PresetRegistry;
 use DmLab\AdminSso\Model\RoleAssigner;
 use DmLab\AdminSso\Model\Security\AdminSessionTracker;
@@ -31,9 +32,14 @@ use DmLab\SsoCore\Model\Oidc\AuthorizationResponseValidator;
 use DmLab\SsoCore\Model\Oidc\DiscoveryClient;
 use DmLab\SsoCore\Model\Oidc\IdentityFactory;
 use DmLab\SsoCore\Model\Oidc\IdTokenValidator;
+use DmLab\SsoCore\Model\Oidc\LogoutUrlBuilder;
 use DmLab\SsoCore\Model\Oidc\ProviderMetadata;
 use DmLab\SsoCore\Model\Oidc\TokenClient;
 use DmLab\SsoCore\Model\Oidc\TokenResponse;
+use DmLab\SsoCore\Model\Oidc\UrlPolicy;
+use DmLab\SsoCore\Model\Preset\GenericOidcConfig;
+use DmLab\SsoCore\Model\Preset\GenericOidcConfigParser;
+use DmLab\SsoCore\Model\Preset\GenericOidcPreset;
 use Magento\Backend\App\Action\Context as ActionContext;
 use Magento\Backend\Model\Auth\Session as AuthSession;
 use Magento\Backend\Model\UrlInterface as BackendUrlInterface;
@@ -82,6 +88,9 @@ class AcceptanceFlowTest extends TestCase
     private const CLIENT_SECRET = 'topsecret';
     private const SUBJECT = 'idp-subject-1';
     private const EMAIL = 'jane.doe@example.com';
+    private const GENERIC_PATH = 'dmlab_admin_sso/generic';
+    private const KC_ISSUER = 'https://kc.example/realms/magento/';
+    private const POST_LOGOUT_URL = 'https://magento.loc/admin/admin/auth/login/';
 
     /** @var array<string,mixed> config store backing the real Config/resolver */
     private array $configValues = [
@@ -226,6 +235,136 @@ class AcceptanceFlowTest extends TestCase
         self::assertSame($redirect, $controller->execute());
     }
 
+    public function testGenericPresetFlowFromConfigToRole(): void
+    {
+        $this->useGenericPreset([
+            GenericOidcConfig::FIELD_ISSUER_URL => self::KC_ISSUER,
+            GenericOidcConfig::FIELD_DISPLAY_NAME => 'Keycloak',
+            GenericOidcConfig::FIELD_SCOPES => 'email groups',
+            GenericOidcConfig::FIELD_GROUPS_CLAIM => 'roles',
+            GenericOidcConfig::FIELD_EXTRA_AUTH_PARAMS => 'prompt=select_account',
+        ]);
+        $this->configValues['dmlab_admin_sso/general/group_role_map'] = 'magento-admins=5';
+        $config = $this->config();
+        $resolver = new ActiveProviderResolver($this->scopeConfig(), new PresetRegistry([$this->genericPreset()]));
+
+        self::assertSame('Sign in with Keycloak', $this->loginBlock($config, $resolver)->getButtonLabel());
+
+        $discovered = [];
+        $record = static function (string $url, bool $issuerMatch) use (&$discovered): void {
+            $discovered[] = [$url, $issuerMatch];
+        };
+        $stateStorage = $this->inMemoryStateStorage();
+        $metadata = $this->genericMetadata();
+        $authUrl = $this->starter($config, $resolver, $stateStorage, $metadata, $record)->start();
+
+        $expectedDiscovery = [self::KC_ISSUER . '.well-known/openid-configuration', true];
+        self::assertSame([$expectedDiscovery], $discovered);
+        self::assertStringStartsWith(self::KC_ISSUER . 'protocol/openid-connect/auth?', $authUrl);
+        $params = $this->queryParams($authUrl);
+        self::assertSame('openid email groups', $params['scope']);
+        self::assertSame('select_account', $params['prompt']);
+
+        $identity = $this->callbackHandler(
+            $config,
+            $resolver,
+            $stateStorage,
+            $metadata,
+            ['other'],
+            $record,
+            ['roles' => ['magento-admins']]
+        )->handle('auth-code', $this->stateFromUrl($authUrl))->getIdentity();
+
+        self::assertSame([$expectedDiscovery, $expectedDiscovery], $discovered);
+        self::assertSame(['magento-admins'], $identity->getGroups());
+        $roleAssigner = new RoleAssigner(
+            $config,
+            new MappingEngine(),
+            $this->createStub(UserResource::class),
+            $this->roleFactory('5')
+        );
+        self::assertSame('5', $roleAssigner->resolve($identity));
+    }
+
+    public function testGenericPresetWithEmptyGroupsClaimFallsBackToDefaultRole(): void
+    {
+        $this->useGenericPreset([
+            GenericOidcConfig::FIELD_ISSUER_URL => self::KC_ISSUER,
+            GenericOidcConfig::FIELD_GROUPS_CLAIM => '',
+        ]);
+        $this->configValues['dmlab_admin_sso/general/group_role_map'] = 'magento-admins=5';
+        $config = $this->config();
+        $resolver = new ActiveProviderResolver($this->scopeConfig(), new PresetRegistry([$this->genericPreset()]));
+        $stateStorage = $this->inMemoryStateStorage();
+        $metadata = $this->genericMetadata();
+        $state = $this->stateFromUrl($this->starter($config, $resolver, $stateStorage, $metadata)->start());
+
+        $identity = $this->callbackHandler($config, $resolver, $stateStorage, $metadata, ['magento-admins'])
+            ->handle('auth-code', $state)
+            ->getIdentity();
+
+        self::assertSame([], $identity->getGroups());
+        $roleAssigner = new RoleAssigner(
+            $config,
+            new MappingEngine(),
+            $this->createStub(UserResource::class),
+            $this->roleFactory('1')
+        );
+        self::assertSame('1', $roleAssigner->resolve($identity));
+    }
+
+    public function testGenericPresetWithBlankIssuerFailsStartAndLogsOutLocally(): void
+    {
+        $this->useGenericPreset([GenericOidcConfig::FIELD_ISSUER_URL => '']);
+        $this->configValues[Config::XML_PATH_IDP_LOGOUT] = '1';
+        $config = $this->config();
+        $resolver = new ActiveProviderResolver($this->scopeConfig(), new PresetRegistry([$this->genericPreset()]));
+        $discovered = [];
+        $record = static function (string $url, bool $issuerMatch) use (&$discovered): void {
+            $discovered[] = [$url, $issuerMatch];
+        };
+
+        $starter = $this->starter($config, $resolver, $this->inMemoryStateStorage(), $this->genericMetadata(), $record);
+        try {
+            $starter->start();
+            self::fail('start() must reject a blank issuer.');
+        } catch (\InvalidArgumentException $e) {
+            self::assertSame('The OIDC issuer URL is not configured.', $e->getMessage());
+        }
+
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects(self::once())->method('warning')
+            ->with(self::stringContains('The OIDC issuer URL is not configured.'));
+        self::assertNull(
+            $this->logoutResolver($config, $resolver, $this->genericMetadata(), $record, $logger)
+                ->resolve('the-id-token', GenericOidcPreset::CODE)
+        );
+        self::assertSame([], $discovered);
+    }
+
+    public function testGenericPresetLogoutUsesEndSessionEndpoint(): void
+    {
+        $this->useGenericPreset([GenericOidcConfig::FIELD_ISSUER_URL => self::KC_ISSUER]);
+        $this->configValues[Config::XML_PATH_IDP_LOGOUT] = '1';
+        $config = $this->config();
+        $resolver = new ActiveProviderResolver($this->scopeConfig(), new PresetRegistry([$this->genericPreset()]));
+        $endSession = self::KC_ISSUER . 'protocol/openid-connect/logout';
+
+        $url = $this->logoutResolver($config, $resolver, $this->genericMetadata($endSession))
+            ->resolve('the-id-token', GenericOidcPreset::CODE);
+
+        self::assertNotNull($url);
+        self::assertStringStartsWith($endSession . '?', $url);
+        self::assertSame(
+            [
+                'id_token_hint' => 'the-id-token',
+                'client_id' => self::CLIENT_ID,
+                'post_logout_redirect_uri' => self::POST_LOGOUT_URL,
+            ],
+            $this->queryParams($url)
+        );
+    }
+
     /**
      * The array payload passed to setData when creating the user.
      *
@@ -316,6 +455,83 @@ class AcceptanceFlowTest extends TestCase
     }
 
     /**
+     * Make the generic preset active with the given `dmlab_admin_sso/generic/*` values.
+     *
+     * @param array<string,string> $fields GenericOidcConfig::FIELD_* => stored value
+     */
+    private function useGenericPreset(array $fields): void
+    {
+        $this->configValues['dmlab_admin_sso/general/active_provider'] = GenericOidcPreset::CODE;
+        foreach ($fields as $field => $value) {
+            $this->configValues[self::GENERIC_PATH . '/' . $field] = $value;
+        }
+    }
+
+    /**
+     * The real sso-core generic preset as etc/di.xml wires it, over the array-backed scope config.
+     */
+    private function genericPreset(): GenericOidcPreset
+    {
+        return new GenericOidcPreset(
+            new GenericOidcConfig($this->scopeConfig(), self::GENERIC_PATH),
+            new GenericOidcConfigParser(new UrlPolicy())
+        );
+    }
+
+    private function genericMetadata(?string $endSessionEndpoint = null): ProviderMetadata
+    {
+        return new ProviderMetadata(
+            rtrim(self::KC_ISSUER, '/'),
+            self::KC_ISSUER . 'protocol/openid-connect/auth',
+            self::KC_ISSUER . 'protocol/openid-connect/token',
+            self::KC_ISSUER . 'protocol/openid-connect/certs',
+            [],
+            [],
+            false,
+            $endSessionEndpoint
+        );
+    }
+
+    /**
+     * DiscoveryClient stub returning $metadata; $onDiscover receives (discoveryUrl, requireIssuerMatch).
+     */
+    private function discoveryClient(ProviderMetadata $metadata, ?callable $onDiscover): DiscoveryClient
+    {
+        $discovery = $this->createStub(DiscoveryClient::class);
+        $discovery->method('discover')->willReturnCallback(
+            static function (string $url, bool $issuerMatch = true) use ($metadata, $onDiscover): ProviderMetadata {
+                if ($onDiscover !== null) {
+                    $onDiscover($url, $issuerMatch);
+                }
+
+                return $metadata;
+            }
+        );
+
+        return $discovery;
+    }
+
+    private function logoutResolver(
+        Config $config,
+        ActiveProviderResolver $resolver,
+        ProviderMetadata $metadata,
+        ?callable $onDiscover = null,
+        ?LoggerInterface $logger = null
+    ): LogoutUrlResolver {
+        $backendUrl = $this->createStub(BackendUrlInterface::class);
+        $backendUrl->method('getUrl')->willReturn(self::POST_LOGOUT_URL);
+
+        return new LogoutUrlResolver(
+            $config,
+            $resolver,
+            $this->discoveryClient($metadata, $onDiscover),
+            new LogoutUrlBuilder(),
+            $backendUrl,
+            $logger ?? $this->createStub(LoggerInterface::class)
+        );
+    }
+
+    /**
      * In-memory one-time state storage shared by start and callback, so the state
      * start persists is the one callback consumes (replay-protected: consumed once).
      * The session-backed production storage has its own unit test.
@@ -365,10 +581,10 @@ class AcceptanceFlowTest extends TestCase
         Config $config,
         ActiveProviderResolver $resolver,
         AuthorizationStateStorageInterface $stateStorage,
-        ProviderMetadata $metadata
+        ProviderMetadata $metadata,
+        ?callable $onDiscover = null
     ): AuthorizationStarter {
-        $discovery = $this->createStub(DiscoveryClient::class);
-        $discovery->method('discover')->willReturn($metadata);
+        $discovery = $this->discoveryClient($metadata, $onDiscover);
 
         $backendUrl = $this->createStub(BackendUrlInterface::class);
         $backendUrl->method('getUrl')->willReturn(self::CALLBACK_URL);
@@ -388,10 +604,11 @@ class AcceptanceFlowTest extends TestCase
         ActiveProviderResolver $resolver,
         AuthorizationStateStorageInterface $stateStorage,
         ProviderMetadata $metadata,
-        array $groups = ['admins']
+        array $groups = ['admins'],
+        ?callable $onDiscover = null,
+        array $extraClaims = []
     ): CallbackHandler {
-        $discovery = $this->createStub(DiscoveryClient::class);
-        $discovery->method('discover')->willReturn($metadata);
+        $discovery = $this->discoveryClient($metadata, $onDiscover);
 
         $tokenClient = $this->createStub(TokenClient::class);
         $tokenClient->method('exchangeCode')->willReturn(new TokenResponse('the-id-token'));
@@ -404,7 +621,7 @@ class AcceptanceFlowTest extends TestCase
             'name' => 'Jane Doe',
             'groups' => $groups,
             'amr' => ['pwd', 'mfa'],
-        ]);
+        ] + $extraClaims);
 
         $backendUrl = $this->createStub(BackendUrlInterface::class);
         $backendUrl->method('getUrl')->willReturn(self::CALLBACK_URL);
@@ -497,9 +714,16 @@ class AcceptanceFlowTest extends TestCase
      */
     private function stateFromUrl(string $url): string
     {
-        $query = (string)parse_url($url, PHP_URL_QUERY);
-        parse_str($query, $params);
+        return (string)($this->queryParams($url)['state'] ?? '');
+    }
 
-        return (string)($params['state'] ?? '');
+    /**
+     * @return array<string,mixed>
+     */
+    private function queryParams(string $url): array
+    {
+        parse_str((string)parse_url($url, PHP_URL_QUERY), $params);
+
+        return $params;
     }
 }

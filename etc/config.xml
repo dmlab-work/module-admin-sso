@@ -18,6 +18,18 @@
                 <trusted_acr_values/>
                 <idp_logout>0</idp_logout>
             </general>
+            <generic>
+                <scopes>openid profile email</scopes>
+                <groups_claim>groups</groups_claim>
+            </generic>
+            <saml>
+                <idp_metadata_source>url</idp_metadata_source>
+                <name_id_format>urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified</name_id_format>
+                <sign_authn_requests>0</sign_authn_requests>
+                <require_encrypted_assertions>0</require_encrypted_assertions>
+                <allow_idp_initiated>0</allow_idp_initiated>
+                <trust_email>0</trust_email>
+            </saml>
         </dmlab_admin_sso>
     </default>
 </config>

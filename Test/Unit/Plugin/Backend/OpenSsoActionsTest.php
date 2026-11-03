@@ -20,7 +20,7 @@ use PHPUnit\Framework\TestCase;
 class OpenSsoActionsTest extends TestCase
 {
     #[DataProvider('ssoActionProvider')]
-    public function testOpensSsoActionsOnOwnRouteWithoutTheCorePlugin(string $action): void
+    public function testOpensSsoActionsOnOwnRouteWithoutTheCorePlugin(string $controller, string $action): void
     {
         $storage = $this->createMock(AuthSession::class);
         $storage->expects(self::once())->method('refreshAcl');
@@ -29,6 +29,7 @@ class OpenSsoActionsTest extends TestCase
 
         $request = $this->createMock(Http::class);
         $request->method('getRouteName')->willReturn('adminsso');
+        $request->method('getControllerName')->willReturn($controller);
         $request->method('getActionName')->willReturn($action);
         $request->expects(self::once())->method('setDispatched')->with(true);
 
@@ -52,13 +53,14 @@ class OpenSsoActionsTest extends TestCase
      * behind the core plugin (which forwards a logged-out user to the login page).
      */
     #[DataProvider('notOpenedProvider')]
-    public function testDelegatesEverythingElseToTheCorePlugin(string $route, string $action): void
+    public function testDelegatesEverythingElseToTheCorePlugin(string $route, string $controller, string $action): void
     {
         $auth = $this->createMock(Auth::class);
         $auth->expects(self::never())->method('getAuthStorage');
 
         $request = $this->createMock(Http::class);
         $request->method('getRouteName')->willReturn($route);
+        $request->method('getControllerName')->willReturn($controller);
         $request->method('getActionName')->willReturn($action);
         $request->expects(self::never())->method('setDispatched');
 
@@ -106,21 +108,29 @@ class OpenSsoActionsTest extends TestCase
     }
 
     /**
-     * @return array<string,array{0:string}>
+     * @return array<string,array{0:string,1:string}>
      */
     public static function ssoActionProvider(): array
     {
-        return ['start' => ['start'], 'callback' => ['callback']];
+        return [
+            'sso/start' => ['sso', 'start'],
+            'sso/callback' => ['sso', 'callback'],
+            'saml/acs' => ['saml', 'acs'],
+            'saml/metadata' => ['saml', 'metadata'],
+        ];
     }
 
     /**
-     * @return array<string,array{0:string,1:string}>
+     * @return array<string,array{0:string,1:string,2:string}>
      */
     public static function notOpenedProvider(): array
     {
         return [
-            'same-named action on a foreign route' => ['catalog', 'start'],
-            'non-SSO action on the SSO route' => ['adminsso', 'index'],
+            'same-named action on a foreign route' => ['catalog', 'sso', 'start'],
+            'SAML action on a foreign route' => ['catalog', 'saml', 'acs'],
+            'non-SSO action on the SSO route' => ['adminsso', 'sso', 'index'],
+            'ACS action on the wrong controller' => ['adminsso', 'sso', 'acs'],
+            'start action on the SAML controller' => ['adminsso', 'saml', 'start'],
         ];
     }
 }

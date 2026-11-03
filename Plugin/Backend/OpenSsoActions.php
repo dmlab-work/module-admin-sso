@@ -13,7 +13,7 @@ use Magento\Backend\Model\Auth;
 use Magento\Framework\App\RequestInterface;
 
 /**
- * Opens the SSO start/callback actions to unauthenticated requests.
+ * Opens the SSO start/callback and SAML ACS/metadata actions to unauthenticated requests.
  *
  * The core {@see Authentication} plugin forwards every non-open backend action to the
  * login page while the user is not logged in — which the SSO flow always is when it
@@ -26,8 +26,8 @@ class OpenSsoActions
     /** This module's admin route; the SSO actions are only opened on it. */
     private const SSO_ROUTE = 'adminsso';
 
-    /** SSO controller actions reachable before login. */
-    private const SSO_OPEN_ACTIONS = ['start', 'callback'];
+    /** `controller/action` pairs reachable before login. */
+    private const SSO_OPEN_ACTIONS = ['sso/start', 'sso/callback', 'saml/acs', 'saml/metadata'];
 
     /**
      * @param Auth $auth
@@ -56,7 +56,11 @@ class OpenSsoActions
         RequestInterface $request
     ) {
         if ($request->getRouteName() !== self::SSO_ROUTE
-            || !in_array($request->getActionName(), self::SSO_OPEN_ACTIONS, true)
+            || !in_array(
+                $request->getControllerName() . '/' . $request->getActionName(),
+                self::SSO_OPEN_ACTIONS,
+                true
+            )
         ) {
             return $proceed($action, $dispatch, $request);
         }

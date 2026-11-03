@@ -7,25 +7,67 @@
 -->
 <config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
         xsi:noNamespaceSchemaLocation="urn:magento:framework:ObjectManager/etc/config.xsd">
-    <!-- Open/closed seam: provider plugins di-merge their preset into `presets`. -->
+    <!-- Open/closed seam: provider plugins di-merge their preset into `presets`.
+         Built-in Generic OIDC preset; plugins add branded ones. -->
+    <virtualType name="DmLab\AdminSso\Model\Preset\GenericOidcConfig"
+                 type="DmLab\SsoCore\Model\Preset\GenericOidcConfig">
+        <arguments>
+            <argument name="basePath" xsi:type="string">dmlab_admin_sso/generic</argument>
+        </arguments>
+    </virtualType>
+    <virtualType name="DmLab\AdminSso\Model\Preset\GenericOidcPreset"
+                 type="DmLab\SsoCore\Model\Preset\GenericOidcPreset">
+        <arguments>
+            <argument name="config" xsi:type="object">DmLab\AdminSso\Model\Preset\GenericOidcConfig</argument>
+        </arguments>
+    </virtualType>
     <type name="DmLab\AdminSso\Model\PresetRegistry">
         <arguments>
-            <argument name="presets" xsi:type="array"/>
+            <argument name="presets" xsi:type="array">
+                <item name="generic" xsi:type="object">DmLab\AdminSso\Model\Preset\GenericOidcPreset</item>
+            </argument>
+        </arguments>
+    </type>
+    <!-- SAML seam: branded SAML plugins di-merge their preset into `presets`. -->
+    <type name="DmLab\AdminSso\Model\Saml\SamlPresetRegistry">
+        <arguments>
+            <argument name="presets" xsi:type="array">
+                <item name="saml" xsi:type="object">DmLab\AdminSso\Model\Saml\GenericSamlPreset</item>
+            </argument>
+        </arguments>
+    </type>
+    <!-- Optional args are not auto-injected, so the SAML registry is wired explicitly. -->
+    <type name="DmLab\AdminSso\Model\ActiveProviderResolver">
+        <arguments>
+            <argument name="samlPresetRegistry" xsi:type="object">DmLab\AdminSso\Model\Saml\SamlPresetRegistry</argument>
+        </arguments>
+    </type>
+    <!-- The preset label is the configured button name; the dropdown names the provider itself. -->
+    <type name="DmLab\AdminSso\Model\Config\Source\ActiveProvider">
+        <arguments>
+            <argument name="optionLabels" xsi:type="array">
+                <item name="generic" xsi:type="string" translate="true">Generic OIDC</item>
+            </argument>
+            <argument name="samlPresetRegistry" xsi:type="object">DmLab\AdminSso\Model\Saml\SamlPresetRegistry</argument>
         </arguments>
     </type>
     <!-- Persist the one-time OIDC authorization state in the admin session. -->
     <preference for="DmLab\SsoCore\Api\AuthorizationStateStorageInterface"
                 type="DmLab\AdminSso\Model\Session\AuthorizationStateStorage"/>
+    <!-- SAML request state in an encrypted SameSite=None cookie: the cross-site ACS POST carries no session cookie. -->
+    <preference for="DmLab\SsoCore\Api\SamlRequestStateStorageInterface"
+                type="DmLab\AdminSso\Model\Saml\Session\RequestStateCookieStorage"/>
     <!-- Enforce-SSO: block password login (admin form + REST admin token) unless break-glass allowlisted. -->
     <type name="Magento\User\Model\User">
         <plugin name="dmlab_admin_sso_enforce"
                 type="DmLab\AdminSso\Plugin\Backend\EnforceSso"/>
     </type>
-    <!-- Keep the client secret out of app/etc/config.php on app:config:dump. -->
+    <!-- Keep the client secret and SAML SP key out of app/etc/config.php on app:config:dump. -->
     <type name="Magento\Config\Model\Config\TypePool">
         <arguments>
             <argument name="sensitive" xsi:type="array">
                 <item name="dmlab_admin_sso/general/client_secret" xsi:type="string">1</item>
+                <item name="dmlab_admin_sso/saml/sp_private_key" xsi:type="string">1</item>
             </argument>
         </arguments>
     </type>

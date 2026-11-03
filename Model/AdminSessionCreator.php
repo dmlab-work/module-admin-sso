@@ -55,6 +55,10 @@ class AdminSessionCreator
      */
     public function create(User $user, array $claims = [], string $idToken = '', string $providerCode = ''): void
     {
+        if ($this->authSession->isLoggedIn()) {
+            // An SSO response may switch accounts: drop the previous admin's session state.
+            $this->authSession->clearStorage();
+        }
         $this->authSession->setUser($user);
         $this->authSession->processLogin();
         if ($idToken !== '') {

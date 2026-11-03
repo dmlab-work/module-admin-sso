@@ -9,6 +9,7 @@ namespace DmLab\AdminSso\Model\TwoFactorAuth;
 
 use Magento\Framework\Module\Manager as ModuleManager;
 use Magento\Framework\ObjectManagerInterface;
+use Magento\Framework\Session\SessionManager;
 use Magento\TwoFactorAuth\Api\TfaSessionInterface;
 
 /**
@@ -43,20 +44,23 @@ class SessionGranter
     }
 
     /**
-     * Grant the current session's 2FA when the 2FA module is enabled and the IdP proved MFA.
+     * Grant the current session's 2FA when the IdP proved MFA, else revoke any grant left in the session.
      *
      * @param array<string,mixed> $claims validated ID-token claims of this login
      */
     public function grant(array $claims): void
     {
-        if (!$this->moduleManager->isEnabled(self::TWO_FACTOR_AUTH_MODULE)
-            || !$this->mfaPolicy->isSatisfied($claims)
-        ) {
+        if (!$this->moduleManager->isEnabled(self::TWO_FACTOR_AUTH_MODULE)) {
             return;
         }
 
         /** @var TfaSessionInterface $tfaSession */
         $tfaSession = $this->objectManager->get(TfaSessionInterface::class);
-        $tfaSession->grantAccess();
+        if ($this->mfaPolicy->isSatisfied($claims)) {
+            $tfaSession->grantAccess();
+        } elseif ($tfaSession instanceof SessionManager) {
+            // A grant from an earlier login in this browser session must not carry over.
+            $tfaSession->unsetData(TfaSessionInterface::KEY_PASSED);
+        }
     }
 }

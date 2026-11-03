@@ -7,8 +7,10 @@ declare(strict_types=1);
 
 namespace DmLab\AdminSso\Block\Adminhtml\Login;
 
+use DmLab\AdminSso\Api\SamlPresetInterface;
 use DmLab\AdminSso\Model\ActiveProviderResolver;
 use DmLab\AdminSso\Model\Config;
+use DmLab\SsoCore\Api\ProviderPresetInterface;
 use Magento\Backend\Model\UrlInterface as BackendUrlInterface;
 use Magento\Framework\View\Element\Template;
 use Magento\Framework\View\Element\Template\Context;
@@ -16,8 +18,8 @@ use Magento\Framework\View\Element\Template\Context;
 /**
  * "Sign in with SSO" button injected into the admin login page.
  *
- * Provider-neutral: the branding (label, icon) comes from the active preset a
- * plugin registered, resolved via {@see ActiveProviderResolver}. The button is
+ * Provider-neutral: the branding (label, icon) comes from the active OIDC or SAML
+ * preset, resolved via {@see ActiveProviderResolver}. The button is
  * shown only when the module is enabled and a provider is selected; otherwise it
  * renders nothing, so a fresh install or a removed plugin leaves the native login
  * form untouched.
@@ -52,7 +54,7 @@ class Sso extends Template
      */
     public function isAvailable(): bool
     {
-        return $this->config->isEnabled() && $this->activeProviderResolver->getActive() !== null;
+        return $this->config->isEnabled() && $this->activePreset() !== null;
     }
 
     /**
@@ -60,7 +62,7 @@ class Sso extends Template
      */
     public function getButtonLabel(): string
     {
-        $preset = $this->activeProviderResolver->getActive();
+        $preset = $this->activePreset();
 
         return $preset === null ? '' : (string)__($preset->getButtonLabel());
     }
@@ -70,9 +72,17 @@ class Sso extends Template
      */
     public function getButtonIconUrl(): ?string
     {
-        $preset = $this->activeProviderResolver->getActive();
+        $preset = $this->activePreset();
 
         return $preset === null ? null : $preset->getButtonIconUrl();
+    }
+
+    /**
+     * Active OIDC or SAML preset, or null when none is active.
+     */
+    private function activePreset(): ProviderPresetInterface|SamlPresetInterface|null
+    {
+        return $this->activeProviderResolver->getActive() ?? $this->activeProviderResolver->getActiveSaml();
     }
 
     /**

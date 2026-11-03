@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.0
+
+- Added: **Generic OIDC** provider (`dmlab_admin_sso/generic/*`) — sign in through any OpenID Connect IdP (Keycloak, Authentik, Auth0, …) configured in admin, no plugin needed.
+- Added: "Generic OIDC" in the Identity Provider list.
+- Added: **SAML 2.0 admin login** (`dmlab_admin_sso/saml/*`) through any SAML IdP (AD FS, Entra ID, Okta, Keycloak), no plugin needed: generic preset `saml` ("Generic SAML 2.0" in the Identity Provider list), ACS `adminsso/saml/acs` and SP metadata `adminsso/saml/metadata` endpoints, encrypted assertions, optional signed AuthnRequests.
+- Added: request state bound to the browser in an encrypted `Secure; SameSite=None` cookie; IdP-initiated login behind Allow IdP-Initiated Login (off by default).
+- Added: `SamlPresetRegistry` for branded SAML provider plugins.
+- Run `bin/magento setup:upgrade` for the sso-core SAML replay table.
+- README: Keycloak and Authentik OIDC walkthroughs; SAML setup for Keycloak, Entra ID, Okta and AD FS.
+- Fixed: README callback URL carries the trailing slash, as sent at runtime.
+- Requires `ext-openssl` and `dmlab/module-sso-core ^0.3.0`.
+
 ## 0.2.4
 
 - Requires Magento 2.4.7+ and PHP 8.2–8.5 (`^` constraints at the 2.4.7 module versions).
